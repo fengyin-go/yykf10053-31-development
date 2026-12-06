@@ -6,6 +6,24 @@
         <p class="page-desc">{{ meta.desc }}</p>
       </div>
       <div class="page-actions">
+        <button
+          v-if="meta.key === 'mission'"
+          class="btn locate-entry"
+          data-testid="entry-alarm-locate"
+          type="button"
+          @click="goAlarmLocate"
+        >
+          报警时刻定位
+        </button>
+        <button
+          v-if="meta.key === 'comm'"
+          class="btn locate-entry"
+          data-testid="entry-comm-slip"
+          type="button"
+          @click="goCommSlips"
+        >
+          通讯出动核对联
+        </button>
         <button class="btn primary" data-testid="open-create" type="button" @click="openCreate">
           登记{{ meta.entity }}
         </button>
@@ -42,6 +60,7 @@
         <tr>
           <th v-for="column in meta.fields" :key="column">{{ column }}</th>
           <th>当前状态</th>
+          <th v-if="linkColumn">联动核对</th>
           <th>可执行动作</th>
         </tr>
       </thead>
@@ -49,6 +68,18 @@
         <tr v-for="row in rows" :key="String(row.id)" :data-testid="`row-${row.id}`" :data-status="String(row.status)">
           <td v-for="column in meta.fields" :key="column">{{ row[column] ?? '—' }}</td>
           <td>{{ row.status }}</td>
+          <td v-if="linkColumn" class="link-cell">
+            <span
+              v-if="row.linkState"
+              class="link-badge"
+              :data-testid="`link-badge-${row.id}`"
+              :data-state="String(row.linkState)"
+              :title="String(row['联动办理'] ?? '')"
+            >
+              {{ row.linkState }}
+            </span>
+            <span v-else class="muted-text">—</span>
+          </td>
           <td class="row-actions">
             <button
               v-for="action in meta.actions"
@@ -60,10 +91,28 @@
             >
               {{ action }}
             </button>
+            <button
+              v-if="meta.key === 'mission'"
+              class="link locate-link"
+              type="button"
+              :data-testid="`row-locate-${row.id}`"
+              @click="goAlarmByCode(String(row['任务编号'] ?? ''))"
+            >
+              时刻定位
+            </button>
+            <button
+              v-if="meta.key === 'comm'"
+              class="link locate-link"
+              type="button"
+              :data-testid="`row-slip-${row.id}`"
+              @click="goSlipByComm(String(row['通讯编号'] ?? ''))"
+            >
+              核对联
+            </button>
           </td>
         </tr>
         <tr v-if="!rows.length">
-          <td :colspan="meta.fields.length + 2" class="empty-state">
+          <td :colspan="meta.fields.length + (linkColumn ? 3 : 2)" class="empty-state">
             暂无{{ meta.name }}数据，可先登记{{ meta.entity }}
           </td>
         </tr>
@@ -95,6 +144,7 @@
 
 <script setup lang="ts">
 import { computed, onMounted, ref } from 'vue'
+import { useRouter } from 'vue-router'
 
 import {
   createEntry,
@@ -103,10 +153,29 @@ import {
   moduleMeta,
   runAction as applyAction,
 } from '@/api/local-service'
+import { ensureLedgerSync } from '@/api/link-service'
 import type { EntryRow } from '@/data/types'
 
 const props = defineProps<{ moduleKey: string }>()
+const router = useRouter()
 const meta = moduleMeta(props.moduleKey)
+// 任务登记 / 通讯记录两个入口共享「报警时刻定位 + 通讯出动核对联」联动列。
+const linkColumn = computed(() => meta.key === 'mission' || meta.key === 'comm')
+
+function goAlarmLocate() {
+  void router.push({ path: '/locate' })
+}
+function goCommSlips() {
+  void router.push({ path: '/locate', query: { tab: 'slips' } })
+}
+function goAlarmByCode(code: string) {
+  if (!code) return
+  void router.push({ path: '/locate', query: { alarm: code } })
+}
+function goSlipByComm(code: string) {
+  if (!code) return
+  void router.push({ path: '/locate', query: { slip: code } })
+}
 const rows = ref<EntryRow[]>([])
 const total = ref(0)
 const errorMessage = ref('')
@@ -190,5 +259,8 @@ async function reload() {
   }
 }
 
-onMounted(reload)
+onMounted(() => {
+  if (linkColumn.value) ensureLedgerSync()
+  void reload()
+})
 </script>
